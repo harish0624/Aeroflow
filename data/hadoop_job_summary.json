@@ -1,0 +1,23 @@
+{
+  "job_id": "job_aeroflow_1791788469_6620",
+  "mode": "Hadoop 3.3.6 (WSL Streaming @ /home/harish/hadoop-3.3.6)",
+  "wsl_hadoop_installed": true,
+  "hadoop_home": "/home/harish/hadoop-3.3.6",
+  "input_file": "C:\\Users\\Admin\\OneDrive\\Desktop\\aeroflow\\aircraft-data_nov_dec.csv",
+  "input_size_mb": 3.78,
+  "total_records_processed": 30947,
+  "map_output_keys": 30947,
+  "reduce_output_sectors": 22225,
+  "congestion_distribution": {
+    "severe": 22,
+    "moderate": 384,
+    "low": 21819
+  },
+  "bottlenecks_flagged": 22,
+  "execution_time_seconds": 9.212,
+  "map_time_seconds": 0.669,
+  "sort_time_seconds": 0.026,
+  "reduce_time_seconds": 0.525,
+  "timestamp": "2026-10-12 07:01:18 UTC",
+  "status": "SUCCESS"
+}

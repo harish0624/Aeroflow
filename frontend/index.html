@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aeroflow — ADS-B Flight Traffic Congestion Prediction System</title>
+  <meta name="description" content="Aeroflow: Big data ATC analytics platform for real-time ADS-B flight traffic congestion prediction using Hadoop MapReduce and machine learning over Southern California airspace.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin/>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- ─── System Header ──────────────────────────────────────────────── -->
+<header class="system-header">
+  <div class="system-title">
+    <h1>AEROFLOW</h1>
+    <span class="sys-sub">ADS-B Traffic Congestion Prediction &bull; SoCal Airspace</span>
+  </div>
+  <div class="header-stats">
+    <div class="hstat">
+      <span class="hstat-value cyan" id="hstat-flights">—</span>
+      <span class="hstat-label">Active Aircraft</span>
+    </div>
+    <div class="hstat">
+      <span class="hstat-value green" id="hstat-sectors">—</span>
+      <span class="hstat-label">Sectors Clear</span>
+    </div>
+    <div class="hstat">
+      <span class="hstat-value amber" id="hstat-moderate">—</span>
+      <span class="hstat-label">Moderate Flow</span>
+    </div>
+    <div class="hstat">
+      <span class="hstat-value red" id="hstat-severe">—</span>
+      <span class="hstat-label">Bottlenecks</span>
+    </div>
+    <div class="hstat">
+      <span class="hstat-value" id="hstat-accuracy">—</span>
+      <span class="hstat-label">Model Accuracy</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle theme">DARK MODE</button>
+    <span class="status-dot" id="status-dot"></span>
+    <span class="system-time" id="sys-clock">LOADING UTC</span>
+  </div>
+</header>
+
+<!-- ─── Tab Navigation ─────────────────────────────────────────────── -->
+<nav class="tab-nav" role="navigation">
+  <button class="tab-btn active" onclick="switchTab('radar')" id="tab-radar">TACTICAL RADAR</button>
+  <button class="tab-btn" onclick="switchTab('predict')" id="tab-predict">CONGESTION PREDICTOR</button>
+  <button class="tab-btn" onclick="switchTab('hadoop')" id="tab-hadoop">HADOOP ENGINE</button>
+  <button class="tab-btn" onclick="switchTab('telemetry')" id="tab-telemetry">FLIGHT TELEMETRY</button>
+  <button class="tab-btn" onclick="switchTab('analytics')" id="tab-analytics">AIRSPACE ANALYTICS</button>
+</nav>
+
+<!-- ─── Main Content ───────────────────────────────────────────────── -->
+<main class="main-content">
+
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 1: TACTICAL RADAR                                             -->
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <section class="tab-panel active" id="panel-radar">
+
+    <!-- Summary Stat Cards -->
+    <div class="stat-grid mb-16">
+      <div class="stat-card">
+        <div class="stat-label">Total Flights Processed</div>
+        <div class="stat-value cyan" id="s-total-flights">—</div>
+        <div class="stat-sub">Nov 2022 – Jan 2023</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Airspace Sectors Analyzed</div>
+        <div class="stat-value" id="s-total-sectors">—</div>
+        <div class="stat-sub">4D Spatiotemporal Grid</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Bottleneck Sectors</div>
+        <div class="stat-value red" id="s-severe">—</div>
+        <div class="stat-sub">Congestion Score &gt; 70</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Moderate Density Sectors</div>
+        <div class="stat-value amber" id="s-moderate">—</div>
+        <div class="stat-sub">Congestion Score 38 – 70</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Hadoop Records In</div>
+        <div class="stat-value" id="s-records">—</div>
+        <div class="stat-sub">MapReduce Processed</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Map/Reduce Execution</div>
+        <div class="stat-value" id="s-exec">—</div>
+        <div class="stat-sub">Pipeline Duration</div>
+      </div>
+    </div>
+
+    <div class="grid-radar">
+      <!-- Radar Canvas -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">SoCal Airspace Sector Congestion Map</span>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select class="filter-select" id="radar-stratum" onchange="applyRadarFilter()">
+              <option value="">All Strata</option>
+              <option value="HIGH">High Enroute</option>
+              <option value="MID">Mid Transition</option>
+              <option value="LOW">Low Terminal</option>
+            </select>
+            <span class="panel-badge cyan" id="radar-count">— Sectors</span>
+          </div>
+        </div>
+        <div class="radar-wrap" id="radarWrap">
+          <div id="aeroflow-map" style="width:100%;height:100%;min-height:460px;"></div>
+          <div class="radar-overlay">
+            <span class="radar-tag" id="radar-coord">LAT 34.05  LON -118.24</span>
+            <span class="radar-tag">SoCal TCA &bull; TRACON AREA</span>
+          </div>
+        </div>
+        <div class="panel-body" style="padding:10px 14px;">
+          <div class="radar-controls">
+            <button class="btn" onclick="mapZoomIn()">ZOOM +</button>
+            <button class="btn" onclick="mapZoomOut()">ZOOM -</button>
+            <button class="btn" onclick="mapReset()">RESET VIEW</button>
+            <button class="btn btn-primary" id="toggle-sectors-btn" onclick="toggleSectorLayer()">TOGGLE SECTORS</button>
+            <span class="radar-mode-label" id="radar-mode-label">LAYERS: SECTORS + AIRCRAFT</span>
+          </div>
+          <!-- Legend -->
+          <div style="display:flex; gap:14px; margin-top:10px;">
+            <span style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted);">
+              <span style="display:inline-block; width:10px; height:10px; background:#e84040; margin-right:5px; vertical-align:middle;"></span>SEVERE (&gt;70)
+            </span>
+            <span style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted);">
+              <span style="display:inline-block; width:10px; height:10px; background:#f5a623; margin-right:5px; vertical-align:middle;"></span>MODERATE (38-70)
+            </span>
+            <span style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted);">
+              <span style="display:inline-block; width:10px; height:10px; background:#10c47f; margin-right:5px; vertical-align:middle;"></span>LOW (&lt;38)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar -->
+      <div style="display:flex; flex-direction:column; gap:16px;">
+        <!-- Selected Sector Detail -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Sector Detail</span>
+            <span class="panel-badge cyan" id="selected-sector-tag">[SELECT A SECTOR]</span>
+          </div>
+          <div class="panel-body" id="sector-detail-body">
+            <div style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-muted); text-align:center; padding:20px 0;">
+              Click a sector on the radar to inspect telemetry
+            </div>
+          </div>
+        </div>
+
+        <!-- Hotspot List -->
+        <div class="panel" style="flex:1;">
+          <div class="panel-header">
+            <span class="panel-title">Active Bottleneck Sectors</span>
+            <span class="panel-badge red" id="hotspot-count">0 SEVERE</span>
+          </div>
+          <div class="sector-list" id="hotspot-list">
+            <div style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-muted); padding:16px; text-align:center;">
+              Loading sector data...
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 2: CONGESTION PREDICTOR                                        -->
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <section class="tab-panel" id="panel-predict">
+    <div class="grid-sidebar">
+
+      <!-- Prediction Form -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Airspace Congestion Prediction Simulator</span>
+          <span class="panel-badge cyan">ML MODEL ACTIVE</span>
+        </div>
+        <div class="panel-body">
+          <div class="info-block mb-12">
+            Enter sector parameters to predict congestion index and holding delay probability.
+            Model: Random Forest Classifier + Gradient Boosting Regressor (Accuracy: <span id="pred-model-acc">—</span>%)
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="pred-lat">Sector Latitude</label>
+              <input type="number" class="form-input" id="pred-lat" value="34.605" step="0.01" min="33.5" max="35.5">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-lon">Sector Longitude</label>
+              <input type="number" class="form-input" id="pred-lon" value="-118.165" step="0.01" min="-119.5" max="-116.5">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-count">Aircraft Count in Sector</label>
+              <input type="number" class="form-input" id="pred-count" value="8" min="1" max="40">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-mph">Average Speed (MPH)</label>
+              <input type="number" class="form-input" id="pred-mph" value="460" min="90" max="650">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-stddev">Speed Std Deviation (MPH)</label>
+              <input type="number" class="form-input" id="pred-stddev" value="35" min="0" max="200">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-alt">Average Altitude (ft)</label>
+              <input type="number" class="form-input" id="pred-alt" value="28000" min="1000" max="50000" step="500">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-hour">Time of Day (Hour 0-23)</label>
+              <input type="number" class="form-input" id="pred-hour" value="14" min="0" max="23">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pred-day">Day of Week (0=Mon, 6=Sun)</label>
+              <input type="number" class="form-input" id="pred-day" value="2" min="0" max="6">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="pred-stratum">Altitude Stratum</label>
+            <select class="form-select" id="pred-stratum">
+              <option value="HIGH">HIGH — Enroute Cruising Airway (&gt;25,000 ft)</option>
+              <option value="MID">MID — Transition / Regional Corridor (10,000-25,000 ft)</option>
+              <option value="LOW">LOW — Terminal Approach / Departure (&lt;10,000 ft)</option>
+            </select>
+          </div>
+
+          <button class="btn btn-primary full-width mt-8" onclick="runPrediction()" id="pred-btn"
+                  style="padding:12px; font-size:0.75rem;">
+            CALCULATE CONGESTION PREDICTION
+          </button>
+
+          <!-- Presets -->
+          <div class="mt-12">
+            <div style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:8px;">Quick Scenario Presets</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn" onclick="loadPreset('busy-lax')">LAX PEAK HOUR</button>
+              <button class="btn" onclick="loadPreset('night-ops')">NIGHT CARGO OPS</button>
+              <button class="btn" onclick="loadPreset('clear-sector')">CLEAR SECTOR</button>
+              <button class="btn btn-danger" onclick="loadPreset('overloaded')">SECTOR OVERLOAD</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prediction Output -->
+      <div style="display:flex; flex-direction:column; gap:16px;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Prediction Output</span>
+            <span class="panel-badge" id="pred-level-badge">AWAITING INPUT</span>
+          </div>
+          <div class="panel-body">
+            <div class="prediction-result" id="prediction-panel">
+              <div class="prediction-label">CONGESTION INDEX</div>
+              <div class="prediction-score low" id="pred-score">--.-</div>
+              <div class="prediction-label" style="margin-top:6px;">/ 100.0</div>
+
+              <hr class="sect-divider">
+
+              <div class="prob-bar-wrap">
+                <div class="prob-bar-label"><span>FREE FLOW</span><span id="pb-low-pct">—%</span></div>
+                <div class="prob-bar"><div class="prob-bar-fill green" id="pb-low" style="width:0%"></div></div>
+              </div>
+              <div class="prob-bar-wrap">
+                <div class="prob-bar-label"><span>MODERATE DENSITY</span><span id="pb-mod-pct">—%</span></div>
+                <div class="prob-bar"><div class="prob-bar-fill amber" id="pb-mod" style="width:0%"></div></div>
+              </div>
+              <div class="prob-bar-wrap">
+                <div class="prob-bar-label"><span>SEVERE BOTTLENECK</span><span id="pb-sev-pct">—%</span></div>
+                <div class="prob-bar"><div class="prob-bar-fill red" id="pb-sev" style="width:0%"></div></div>
+              </div>
+
+              <hr class="sect-divider">
+
+              <div class="detail-row">
+                <span class="detail-key">Holding Delay Prob</span>
+                <span class="detail-val" id="pred-holding">—</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-key">Model Confidence</span>
+                <span class="detail-val" id="pred-confidence">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Model Performance Card -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Model Performance Metrics</span>
+            <span class="panel-badge green">TRAINED</span>
+          </div>
+          <div class="panel-body">
+            <div class="metric-grid">
+              <div class="metric-item">
+                <div class="metric-val green" id="m-acc">—</div>
+                <div class="metric-key">RF Accuracy</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val cyan" id="m-f1">—</div>
+                <div class="metric-key">F1 Score</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val" id="m-r2">—</div>
+                <div class="metric-key">GB R² Score</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val amber" id="m-mae">—</div>
+                <div class="metric-key">MAE (pts)</div>
+              </div>
+            </div>
+            <div class="mt-12">
+              <div style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:8px;">Top Feature Importances</div>
+              <div id="feature-importance-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 3: HADOOP ENGINE                                              -->
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <section class="tab-panel" id="panel-hadoop">
+    <div class="grid-sidebar">
+
+      <!-- Left: Job Control & Progress -->
+      <div style="display:flex; flex-direction:column; gap:16px;">
+
+        <!-- Cluster Status -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Hadoop Cluster Status</span>
+            <span class="panel-badge green" id="hadoop-status-badge">HADOOP 3.3.6 READY</span>
+          </div>
+          <div class="panel-body">
+            <div class="grid-2">
+              <div>
+                <div class="detail-row"><span class="detail-key">Hadoop Version</span><span class="detail-val cyan">3.3.6</span></div>
+                <div class="detail-row"><span class="detail-key">Hadoop Home</span><span class="detail-val">/usr/local/hadoop</span></div>
+                <div class="detail-row"><span class="detail-key">WSL Environment</span><span class="detail-val green" id="wsl-status">Ubuntu</span></div>
+                <div class="detail-row"><span class="detail-key">Java Runtime</span><span class="detail-val">OpenJDK 11</span></div>
+                <div class="detail-row"><span class="detail-key">Streaming JAR</span><span class="detail-val" style="font-size:0.6rem;">hadoop-streaming-3.3.6.jar</span></div>
+              </div>
+              <div>
+                <div class="detail-row"><span class="detail-key">Last Job ID</span><span class="detail-val" id="h-jobid" style="font-size:0.62rem;">—</span></div>
+                <div class="detail-row"><span class="detail-key">Last Status</span><span class="detail-val green" id="h-jobstatus">—</span></div>
+                <div class="detail-row"><span class="detail-key">Records In</span><span class="detail-val" id="h-records">—</span></div>
+                <div class="detail-row"><span class="detail-key">Sectors Out</span><span class="detail-val" id="h-sectors">—</span></div>
+                <div class="detail-row"><span class="detail-key">Execution Time</span><span class="detail-val amber" id="h-exectime">—</span></div>
+              </div>
+            </div>
+
+            <hr class="sect-divider">
+
+            <div class="flex-between mb-12">
+              <div>
+                <div style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-secondary); margin-bottom:4px;">Input: aircraft-data_nov_dec.csv (3.78 MB)</div>
+                <div style="font-family:var(--font-mono); font-size:0.62rem; color:var(--text-muted);">MapReduce: mapper_congestion.py &rarr; reducer_congestion.py</div>
+              </div>
+              <button class="btn btn-run" onclick="runHadoopJob()" id="hadoop-run-btn">
+                RUN MAPREDUCE JOB
+              </button>
+            </div>
+
+            <!-- Stage Progress -->
+            <div class="progress-wrap">
+              <div class="progress-header">
+                <span>MAP PHASE</span>
+                <span id="map-pct">—%</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-fill cyan" id="map-bar" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-header">
+                <span>SHUFFLE &amp; SORT</span>
+                <span id="sort-pct">—%</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-fill amber" id="sort-bar" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="progress-wrap">
+              <div class="progress-header">
+                <span>REDUCE PHASE</span>
+                <span id="reduce-pct">—%</span>
+              </div>
+              <div class="progress-bar">
+                <div class="progress-fill green" id="reduce-bar" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Job Output Terminal -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">MapReduce Job Console</span>
+            <span class="panel-badge" id="terminal-status-badge">IDLE</span>
+          </div>
+          <div class="terminal" id="job-terminal">
+            <div class="terminal-line t-idle">Aeroflow Hadoop Streaming Engine ready.</div>
+            <div class="terminal-line t-idle">Hadoop 3.3.6 detected at /usr/local/hadoop (WSL Ubuntu)</div>
+            <div class="terminal-line t-idle">Click "RUN MAPREDUCE JOB" to execute the pipeline.<span class="cursor-blink">_</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Code Viewer & Job Stats -->
+      <div style="display:flex; flex-direction:column; gap:16px;">
+
+        <!-- Code Viewer Tabs -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Pipeline Source Code</span>
+            <div style="display:flex; gap:6px;">
+              <button class="btn" onclick="showCode('mapper')" id="code-tab-mapper" style="border-color:var(--cyan-base); color:var(--cyan-bright);">MAPPER</button>
+              <button class="btn" onclick="showCode('reducer')" id="code-tab-reducer">REDUCER</button>
+            </div>
+          </div>
+          <div class="panel-body" style="padding:0;">
+            <div class="code-viewer" id="code-display">Loading...</div>
+          </div>
+        </div>
+
+        <!-- Job Congestion Stats -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Congestion Output Distribution</span>
+          </div>
+          <div class="panel-body">
+            <div class="metric-grid">
+              <div class="metric-item">
+                <div class="metric-val green" id="jd-low">—</div>
+                <div class="metric-key">Low Flow Sectors</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val amber" id="jd-mod">—</div>
+                <div class="metric-key">Moderate Sectors</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val red" id="jd-sev">—</div>
+                <div class="metric-key">Severe Bottlenecks</div>
+              </div>
+              <div class="metric-item">
+                <div class="metric-val cyan" id="jd-total">—</div>
+                <div class="metric-key">Total Sectors</div>
+              </div>
+            </div>
+            <hr class="sect-divider">
+            <div class="detail-row">
+              <span class="detail-key">Map Phase Time</span>
+              <span class="detail-val cyan" id="h-maptime">—</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-key">Shuffle &amp; Sort Time</span>
+              <span class="detail-val amber" id="h-sorttime">—</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-key">Reduce Phase Time</span>
+              <span class="detail-val green" id="h-reducetime">—</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-key">Input File Size</span>
+              <span class="detail-val" id="h-filesize">3.78 MB</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-key">Pipeline Mode</span>
+              <span class="detail-val green" id="h-pipemode">Hadoop 3.3.6 (WSL Streaming)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 4: FLIGHT TELEMETRY                                           -->
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <section class="tab-panel" id="panel-telemetry">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">ADS-B Flight Telemetry Board</span>
+        <span class="panel-badge cyan" id="telemetry-count">— Records</span>
+      </div>
+      <div class="toolbar">
+        <input type="text" class="search-input" id="flight-search" placeholder="Search flight, tail, model..."
+               oninput="debounceSearch()" >
+        <select class="filter-select" id="alt-filter" onchange="loadFlights(1)">
+          <option value="">All Altitudes</option>
+          <option value="LOW">Terminal (&lt;10,000 ft)</option>
+          <option value="MID">Transition (10k-25k ft)</option>
+          <option value="HIGH">Enroute (&gt;25,000 ft)</option>
+        </select>
+        <button class="btn btn-primary" onclick="loadFlights(1)">APPLY FILTER</button>
+        <button class="btn" onclick="clearFlightFilters()">CLEAR</button>
+      </div>
+      <div class="table-container">
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>FLIGHT</th>
+                <th>TAIL NUMBER</th>
+                <th>LAT</th>
+                <th>LON</th>
+                <th>ALTITUDE ft</th>
+                <th>SPEED mph</th>
+                <th>STRATUM</th>
+                <th>MANUFACTURER</th>
+                <th>MODEL</th>
+                <th>SQUAWK</th>
+                <th>REG OWNER</th>
+                <th>SPOTTED UTC</th>
+              </tr>
+            </thead>
+            <tbody id="flight-tbody">
+              <tr><td colspan="12" style="text-align:center; color:var(--text-muted); padding:30px;">Loading telemetry data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="pagination">
+        <button class="btn" onclick="loadFlights(currentPage-1)" id="btn-prev">PREV</button>
+        <span class="page-info" id="page-info">Page — of —</span>
+        <button class="btn" onclick="loadFlights(currentPage+1)" id="btn-next">NEXT</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 5: AIRSPACE ANALYTICS                                         -->
+  <!-- ══════════════════════════════════════════════════════════════════ -->
+  <section class="tab-panel" id="panel-analytics">
+    <div class="stat-grid mb-16">
+      <div class="stat-card">
+        <div class="stat-label">Peak Traffic Hour</div>
+        <div class="stat-value cyan" id="a-peak-hour">—</div>
+        <div class="stat-sub">Highest hourly aircraft count</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Peak Hour Traffic</div>
+        <div class="stat-value" id="a-peak-count">—</div>
+        <div class="stat-sub">Aircraft recorded</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Severe Congestion Zones</div>
+        <div class="stat-value red" id="a-severe">—</div>
+        <div class="stat-sub">Unique bottleneck sectors</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Moderate Congestion Zones</div>
+        <div class="stat-value amber" id="a-moderate">—</div>
+        <div class="stat-sub">Density advisory sectors</div>
+      </div>
+    </div>
+
+    <div class="grid-2 mb-16">
+      <!-- Hourly Traffic Chart -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Hourly Traffic Distribution (24-Hour)</span>
+          <span class="panel-badge cyan">ADS-B COUNT</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-canvas-wrap">
+            <canvas class="chart-canvas" id="hourlyChart" height="200"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carrier Distribution -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Top Carrier Traffic Distribution</span>
+          <span class="panel-badge">CALLSIGN PREFIX</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-canvas-wrap">
+            <canvas class="chart-canvas" id="carrierChart" height="200"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Speed Distribution -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Speed Distribution (MPH Ranges)</span>
+          <span class="panel-badge">VELOCITY PROFILE</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-canvas-wrap">
+            <canvas class="chart-canvas" id="speedChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Altitude Distribution -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Altitude Stratum Distribution</span>
+          <span class="panel-badge">VERTICAL PROFILE</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-canvas-wrap">
+            <canvas class="chart-canvas" id="altChart" height="180"></canvas>
+          </div>
+          <hr class="sect-divider">
+          <div style="font-family:var(--font-mono); font-size:0.6rem; color:var(--text-muted); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:8px;">Top Manufacturers</div>
+          <div id="mfr-list"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
+<script src="js/app.js"></script>
+<script src="js/radar.js"></script>
+<script src="js/analytics.js"></script>
+</body>
+</html>
